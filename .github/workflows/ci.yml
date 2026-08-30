@@ -1,4 +1,4 @@
-name: Build and Push Docker Image
+name: Build, Push, and Deploy
 
 on:
   push:
@@ -6,9 +6,8 @@ on:
       - main
 
 jobs:
-  build:
+  build-and-push:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout Code
         uses: actions/checkout@v3
@@ -24,6 +23,27 @@ jobs:
         with:
           context: .
           push: true
-          tags: |
-            ${{ secrets.DOCKER_USERNAME }}/fastapi-app:latest
-            ${{ secrets.DOCKER_USERNAME }}/fastapi-app:${{ github.sha }}
+          tags: ${{ secrets.DOCKER_USERNAME }}/fastapi-app:${{ github.sha }}
+
+  update-infra:
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Infra Repository
+        uses: actions/checkout@v3
+        with:
+          # We pull your infrastructure repository using the token we just created
+          repository: Gitcloud-tech/fastapi-infra
+          token: ${{ secrets.INFRA_REPO_TOKEN }}
+
+      - name: Update Helm Values and Push
+        run: |
+          # Search values.yaml and replace the old tag with the new Git commit hash
+          sed -i "s/tag: .*/tag: ${{ github.sha }}/" helm/fastapi-app/values.yaml
+
+          # Commit and push the updated file back to the infra repository
+          git config user.name "GitHub Actions"
+          git config user.email "actions@github.com"
+          git add helm/fastapi-app/values.yaml
+          git commit -m "Auto-update image tag to ${{ github.sha }}"
+          git push
